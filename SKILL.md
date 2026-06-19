@@ -1,18 +1,22 @@
 ---
 name: a-stock-data
-description: A股全栈数据工具包 — 覆盖行情(mootdx+腾讯+百度K线)、研报(东财+同花顺+iwencai)、信号(同花顺热点+北向+龙虎榜+解禁+行业)、资金面(融资融券+大宗交易+股东户数+分红+资金流分钟级+资金流120日)、新闻(东财个股+全球资讯)、基础数据(mootdx财务/F10+东财+新浪三表)、公告(巨潮)七层数据源，内嵌全部调用代码，自包含零依赖外部文件。优先用通达信(mootdx)/腾讯(不封IP)，东财接口已内置限流防封。适用于个股估值、研报检索、题材归因、龙虎榜跟踪、解禁预警、行业轮动、融资融券跟踪、筹码分析、产业链调研、批量筛选等场景。
+description: A股全栈数据工具包 — 覆盖行情(mootdx+腾讯)、研报(东财+同花顺+iwencai)、信号(同花顺热点+北向+龙虎榜+解禁+行业)、资金面(融资融券+大宗交易+股东户数+分红+资金流分钟级+资金流120日)、新闻(东财个股+全球资讯)、基础数据(mootdx财务/F10+东财+新浪三表)、公告(巨潮)七层数据源，内嵌全部调用代码，自包含零依赖外部文件。优先用通达信(mootdx)/腾讯(不封IP)，东财接口已内置限流防封。适用于个股估值、研报检索、题材归因、龙虎榜跟踪、解禁预警、行业轮动、融资融券跟踪、筹码分析、产业链调研、批量筛选等场景。
 origin: custom
-version: 3.2.2
+version: 3.2.3
 ---
 
 > 📦 项目主页：https://github.com/simonlin1212/a-stock-data — 更新、反馈、支持作者
 > 
 > 作者：Simon 林 · 抖音「Simon林」· 公众号「硅基世纪」
 
-# A股全栈数据工具包 V3.2.2
+# A股全栈数据工具包 V3.2.3
 
 七层数据架构，27 个端点实测可用（2026-06 验证；财联社快讯已下线，详见 §5.2），覆盖主板/中小板/科创板/ST。
 
+> **V3.2.3（失效接口替换）：**
+> - **§1.3 K线均线（百度 PAE 403 失效）**：百度股市通 `getstockquotation` 持续返回 `ResultCode 403` + 空 `Result`（所有 UA/Cookie/参数变体一致，与 #18 百度 PAE `getrelatedblock` 失效同源——百度 PAE 域全面收紧公开接口）→ 改用首选源 **mootdx** 取日 K + pandas 本地算 MA5/10/20，函数 `baidu_kline_with_ma()` → `kline_with_ma()`，不封 IP、零额外数据源依赖。至此百度 PAE 全部端点（概念/资金流/K线）均已退场，行情层仅留 mootdx + 腾讯。
+> - 新实现实测：茅台 600519 取 60 根日 K，末根 MA5/10/20 = 1254.7/1262.0/1277.1（空头排列，与近期回调一致）。
+>
 > **V3.2.2（失效接口替换 + 隐藏 Bug 修复）：**
 > - **§3.3 概念板块归属（#18）**：百度 PAE `getrelatedblock` 失效（`ResultCode 10003` + 空数组）→ 改用东财 `slist`（`spt=3`）`eastmoney_concept_blocks()`，一次请求拿全个股所属板块（行业/概念/地域 + BK码 + 涨跌幅 + 龙头股），零鉴权走 `em_get` 限流。
 > - **§7.1 巨潮公告 orgId（#19）**：硬编码 `gssx0{code}` 致大量 601xxx 股票 `totalAnnouncement=0` → 新增 `_cninfo_orgid()` 动态查官方映射表 `szse_stock.json`（6198 只股，模块级缓存），硬编码降为 fallback。
@@ -37,9 +41,8 @@ version: 3.2.2
 
 ```
 行情层（实时，不封IP）
-├── mootdx        → K线 + 五档盘口 + 逐笔成交 (TCP 7709)
-├── 腾讯财经 API   → PE/PB/市值/换手率/涨跌停/指数/ETF (HTTP)
-└── 百度股市通     → K线带MA5/10/20 (V3.0 新增，HTTP)
+├── mootdx        → K线(可本地算MA5/10/20) + 五档盘口 + 逐笔成交 (TCP 7709)
+└── 腾讯财经 API   → PE/PB/市值/换手率/涨跌停/指数/ETF (HTTP)
 
 研报层
 ├── 东财 reportapi → 研报列表 + PDF下载 + 评级 + 三年EPS
@@ -177,7 +180,7 @@ export IWENCAI_BASE_URL="https://openapi.iwencai.com"
 # 注册后安装 SkillHub CLI，再安装 report-search 技能即可获得 Key
 ```
 
-其他数据源（mootdx / 腾讯 / 东财 / 同花顺 / 百度股市通 / 新浪 / 巨潮）全部免费，无需 key。
+其他数据源（mootdx / 腾讯 / 东财 / 同花顺 / 新浪 / 巨潮）全部免费，无需 key。
 
 ### 市场前缀规则（全局通用）
 
@@ -390,42 +393,40 @@ etf_quotes = tencent_quote(["510050", "510300"])
 
 > **踩坑提醒：** 网上很多教程把索引 43 写成 PB，实测是振幅%。PB 在索引 46。
 
-### 1.3 百度股市通 K线 — 带MA5/MA10/MA20（V3.0 新增）
+### 1.3 K线 + MA5/MA10/MA20（V3.2.3 换源：百度 PAE 403 失效 → mootdx 本地计算）
 
-**核心价值：** 返回时自带均线数据，无需本地计算。
+**核心价值：** 日 K 线附带 MA5/MA10/MA20 均线，调用方无需自行计算。
+
+> **V3.2.3 换源说明：** 百度股市通 `finance.pae.baidu.com/selfselect/getstockquotation` 已失效（实测持续返回 `ResultCode 403` + 空 `Result`，所有 UA/Cookie/参数变体一致，与 #18 百度 PAE `getrelatedblock` 失效同源——百度 PAE 域全面收紧公开接口）。改用首选源 **mootdx**（TCP，不封 IP）取日 K，再用 pandas 本地计算 MA5/10/20。函数 `baidu_kline_with_ma()` → `kline_with_ma()`，返回结构由 `{keys, rows}` 改为更直接的 DataFrame。
 
 ```python
-import requests
+import pandas as pd
+from mootdx.quotes import Quotes
 
-def baidu_kline_with_ma(code: str, start_time: str = "") -> dict:
-    """百度股市通K线 — 独有能力: 返回时自带 ma5/ma10/ma20 均价"""
-    url = "https://finance.pae.baidu.com/selfselect/getstockquotation"
-    params = {
-        "all": "1", "isIndex": "false", "isBk": "false", "isBlock": "false",
-        "isFutures": "false", "isStock": "true", "newFormat": "1",
-        "group": "quotation_kline_ab", "finClientType": "pc",
-        "code": code, "start_time": start_time, "ktype": "1",
-    }
-    headers = {
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "application/vnd.finance-web.v1+json",
-        "Origin": "https://gushitong.baidu.com",
-        "Referer": "https://gushitong.baidu.com/",
-    }
-    r = requests.get(url, params=params, headers=headers, timeout=10)
-    d = r.json()
-    result = d.get("Result", {})
-    md = result.get("newMarketData", {})
-    keys = md.get("keys", [])  # includes: ma5avgprice, ma10avgprice, ma20avgprice
-    rows = md.get("marketData", "").split(";")
-    return {"keys": keys, "rows": rows}
+def kline_with_ma(code: str, count: int = 60) -> pd.DataFrame:
+    """日K线 + MA5/MA10/MA20（mootdx TCP 取价 + pandas 本地算均线，不封IP）。
+    count: 取最近 N 根日K（默认 60；算 MA20 需 ≥20 根）。
+    返回 DataFrame: datetime, open, close, high, low, vol, amount, ma5, ma10, ma20
+    （前 N-1 根因数据不足，对应 MA 为 NaN）
+    """
+    client = Quotes.factory(market='std')
+    df = client.bars(symbol=code, category=4, offset=count)
+    if df is None or len(df) == 0:
+        return pd.DataFrame()
+    df = df.reset_index(drop=True)
+    for n in (5, 10, 20):
+        df[f"ma{n}"] = df["close"].rolling(n).mean().round(3)
+    keep = [c for c in ["datetime", "open", "close", "high", "low",
+                        "vol", "amount", "ma5", "ma10", "ma20"] if c in df.columns]
+    return df[keep]
 
 # 用法
-data = baidu_kline_with_ma("600519")
-print("字段:", data["keys"][:10])
-print("最近5根K线:", data["rows"][-5:])
-# keys 包含: time, open, close, high, low, volume, amount, ma5avgprice, ma10avgprice, ma20avgprice 等
+df = kline_with_ma("600519", count=60)
+print(df.tail(5).to_string(index=False))
+# 末根即最新交易日，ma5/ma10/ma20 为对应均线
 ```
+
+> **为什么不再用百度：** 百度 K线唯一价值是「返回自带均线」省去本地计算，但该接口已 403 失效。而 MA 本就是收盘价的简单滚动均值，用 mootdx（不封 IP 的首选源）取价后 pandas 一行 `rolling(n).mean()` 即可复现，更稳定、零额外数据源依赖。海外 IP 若 mootdx 超时，可换腾讯/东财日 K 价序列后同样本地算 MA。
 
 ---
 
@@ -2036,13 +2037,13 @@ if holders:
 | 6 | **东财 reportapi/PDF** (HTTP) | 完整研报图表、评级 | 稳定 | 低 |
 | 7 | **同花顺热点** (HTTP) | 当日强势股+题材归因 reason tags | 稳定 73ms | 极低（零鉴权） |
 | 8 | **同花顺 hsgtApi** (HTTP) | 北向资金分钟级+自缓存历史 | 稳定 | 极低（零鉴权） |
-| 9 | **百度股市通** (HTTP) | 概念板块+K线带MA | 稳定 | 极低（零鉴权） |
+| ~~9~~ | ~~百度股市通~~ (PAE) | ~~概念板块+K线带MA~~ → **已退场**：PAE 域全面失效（概念→东财、资金流→东财、K线MA→mootdx 本地算） | 失效 | — |
 | 10 | **新浪财经** (HTTP) | 资产负债表/利润表/现金流量表 | 稳定 | 低 |
 | 11 | **同花顺 basic** (HTTP) | 一致预期EPS | 稳定(需UA) | 低 |
 | 12 | **财联社** (HTTP) | 全市场实时电报 | 稳定 | 低 |
 | 13 | **巨潮 cninfo** (HTTP) | 公告全文检索+下载 | 稳定 | 低 |
 
-**原则：** 行情走 mootdx+腾讯（不封IP），研报走东财+iwencai，资金面走东财 datacenter+push2，**信号层走同花顺+百度+东财直连接口**。全部直连 HTTP，零第三方数据封装依赖。
+**原则：** 行情走 mootdx+腾讯（不封IP），研报走东财+iwencai，资金面走东财 datacenter+push2，**信号层走同花顺+东财直连接口**。全部直连 HTTP，零第三方数据封装依赖。
 
 ---
 
@@ -2073,13 +2074,13 @@ A: **不是！** 43=振幅%，46=PB。网上很多教程写错了，这里是实
 A: `size` 参数默认 10，调到 50。隐藏参数，文档未写明但实测可用。
 
 ### Q: 哪些数据源需要 API Key？
-A: 只有 iwencai 需要。mootdx / 腾讯 / 东财 / 同花顺 / 百度股市通 / 新浪 / 巨潮 / 财联社全部免费无 key。
+A: 只有 iwencai 需要。mootdx / 腾讯 / 东财 / 同花顺 / 新浪 / 巨潮全部免费无 key。
 
 ### Q: 同花顺热点接口需要 cookie 吗？
 A: **不需要**。仅 User-Agent 即可，零鉴权 73ms 拿到 ~125 只当日强势股。但**不要去打 search.10jqka.com.cn 的 iwencai NL 选股接口** —— 那个有 hexin-v cookie JS 签名鉴权，跟热点接口完全两码事。
 
-### Q: 百度股市通 ResultCode 有时是 0 有时是 "0"？
-A: 已知坑。`ResultCode` 返回类型不稳定——有时 int，有时 string。代码里必须用 `str(d.get("ResultCode", -1)) != "0"` 统一比较。
+### Q: 百度 K线/概念板块/资金流接口为什么不能用了？
+A: 百度 PAE 域（`finance.pae.baidu.com`）已全面收紧公开接口——概念板块 `getrelatedblock`（#18，`ResultCode 10003`）、资金流 `fundflow`（V3.1，返回 null）、K线 `getstockquotation`（V3.2.3，`ResultCode 403`）先后失效。这些能力均已换源：概念板块/资金流 → 东财，K线 MA → mootdx 取价 + pandas 本地算。**百度 PAE 已退出数据源**，无需再调用。
 
 ### Q: 北向资金历史数据为什么只有最近几天？
 A: 本地自缓存模式。eastmoney 全系北向数据自 2024-08 起断供（净买额字段返回 NaN/0）。每次调用实时 API 后自动写入本地 CSV，历史越跑越丰富。
@@ -2088,7 +2089,7 @@ A: 本地自缓存模式。eastmoney 全系北向数据自 2024-08 起断供（�
 A: 同花顺 `stock_board_industry_summary_ths` 接口 2026 年初加了反爬 401（需要登录态）。东财 push2 行业板块数据（`m:90+t:2`）是完美替代，零鉴权且字段更丰富。
 
 ### Q: 在海外服务器跑，mootdx 接口超时？
-A: mootdx 走 TCP 直连通达信行情服务器，需国内 IP 才稳定。海外环境建议走代理。腾讯财经和百度股市通不受影响。
+A: mootdx 走 TCP 直连通达信行情服务器，需国内 IP 才稳定。海外环境建议走代理。腾讯财经（HTTP）不受影响，海外可正常访问。
 
 ### Q: 不用 Claude Code，能用吗？
 A: 能。SKILL.md 本质是 Markdown + 内嵌 Python 代码。Codex、OpenClaw 或任何 AI 编程助手都能读取。你也可以直接把 Python 代码段复制出来在自己的脚本里跑。

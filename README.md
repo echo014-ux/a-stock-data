@@ -4,6 +4,8 @@ A 股全栈数据工具包 — 7 层架构 · 27 个端点 · 13 个数据源 ·
 
 一个自包含的 Skill 文件，把分散在 13 个数据源里的 A 股原始数据整合成 AI 编程助手直接能用的工具集。你不用再背 mootdx 的 K 线参数、东财的 PDF Referer 头、iwencai 的 X-Claw 鉴权——全部封装好了。
 
+> **V3.2.3 修复（2026-06-20）：** **§1.3 K线均线**——百度股市通 `getstockquotation` 失效（持续 `ResultCode 403` + 空 `Result`，百度 PAE 域全面收紧公开接口）→ 改用首选源 mootdx 取日 K + pandas 本地算 MA5/10/20，`baidu_kline_with_ma()` → `kline_with_ma()`，不封 IP、零额外数据源依赖。至此百度 PAE 全部端点（概念/资金流/K线）退场，行情层仅留 mootdx + 腾讯。
+>
 > **V3.2.2 修复（2026-06-03）：** ① **概念板块归属（#18）**——百度 PAE `getrelatedblock` 失效（`ResultCode 10003`）→ 改用东财 `slist` 一次拿全个股所属板块（行业/概念/地域 + BK码 + 涨跌幅 + 龙头股）；② **巨潮公告 orgId（#19）**——硬编码 `gssx0{code}` 导致大量 601xxx 股票查不到公告 → 改为动态查官方映射表 `szse_stock.json`（6198 只股）；③ 修复综合示例对已删函数 `baidu_fund_flow_history` 的调用；④ §4.5/§5.1 加大陆住宅 IP 间歇风控说明。
 >
 > **V3.2（2026-05-30）：** ① **数据源优先级 + 东财防封**——优先用通达信(mootdx)/腾讯（不封 IP），东财仅用于其独有数据，并新增统一节流入口 `em_get()`，所有东财接口内置串行限流（间隔≥1s+随机抖动）+ 会话复用，AI 抄代码即自带防封；② **财联社快讯下线（#14）**——`cls.cn` 旧 API 全面 404，改用东财全球资讯。
@@ -21,9 +23,9 @@ A 股全栈数据工具包 — 7 层架构 · 27 个端点 · 13 个数据源 ·
 ## 架构
 
 ```
-A 股全栈数据 · 七层架构 · V3.2.2
+A 股全栈数据 · 七层架构 · V3.2.3
 │  （优先级：mootdx/腾讯 不封IP 优先用；东财仅用于独有数据，已内置限流防封）
-├── 行情层    mootdx + 腾讯财经 + 百度K线   K线(带MA5/10/20) + 五档盘口 + PE/PB/市值 + 指数/ETF
+├── 行情层    mootdx + 腾讯财经            K线(可本地算MA5/10/20) + 五档盘口 + PE/PB/市值 + 指数/ETF
 ├── 研报层    东财 reportapi + 同花顺 + iwencai  研报列表 / PDF下载 / 一致预期 / NL搜索
 ├── 信号层    同花顺 + 东财                  强势股 + 题材归因 + 北向资金 + 板块归属
 │                                           + 资金流向(push2) + 龙虎榜 + 全市场龙虎榜 + 解禁 + 行业对比
@@ -65,7 +67,7 @@ pip install mootdx requests pandas stockstats
 |------|------|
 | mootdx 行情 | K线(多周期) + 五档盘口 + 逐笔成交 + 实时报价 46 字段 |
 | 腾讯财经 | PE(TTM) / PB / 总市值 / 流通市值 / 换手率 / 涨跌停价 / 指数 / ETF |
-| **百度K线** | 日K线 + MA5/MA10/MA20 均价直接返回（V3.0 新增） |
+| **mootdx 日K + MA** | 日K线 + MA5/MA10/MA20（V3.2.3 换源：百度 PAE 失效，改 mootdx 取价 + pandas 本地算） |
 
 ### 研报层
 
@@ -182,7 +184,7 @@ pip install mootdx requests pandas stockstats
 | **1（首选）** | mootdx（通达信） | TCP 7709 | **不封 IP** | K线/五档/逐笔/财务快照/F10 |
 | **2（首选）** | 腾讯财经 | HTTP | **不封 IP** | 实时价/PE/PB/市值/换手率/涨跌停/指数/ETF |
 | 3 | 同花顺热点/北向 | HTTP | 极低（零鉴权） | 强势股/题材归因/北向资金 |
-| 4 | 百度股市通 | HTTP | 极低 | K线（带 MA5/10/20）|
+| ~~4~~ | ~~百度股市通~~ | — | 失效 | K线MA 已改 mootdx 本地算（PAE 域全端点失效）|
 | 5 | 新浪财经 | HTTP | 低 | 财报三表 |
 | 6 | 巨潮 cninfo | HTTP | 低 | 公告全文 |
 | 7 | 同花顺一致预期 | HTTP | 低（需 UA） | EPS 一致预期 |
@@ -216,8 +218,8 @@ akshare 本质是对东财/同花顺/新浪等公开 API 的封装，中间层�
 **Q: 同花顺热点 reason 字段为空？**
 盘后数据还没更新，15:30 之后再调。个别 ST 股没有人工标注，`dropna` 过滤即可。
 
-**Q: 百度股市通 ResultCode 不稳定？**
-已知坑——有时返回 int `0`，有时返回 string `"0"`。代码里用 `str()` 统一比较即可。
+**Q: 百度 K线/概念板块/资金流为什么用不了了？**
+百度 PAE 域（`finance.pae.baidu.com`）已全面收紧公开接口——概念板块（#18）、资金流（V3.1）、K线（V3.2.3 `ResultCode 403`）先后失效。能力均已换源：概念板块/资金流 → 东财，K线 MA → mootdx 取价 + pandas 本地算。百度 PAE 已退出数据源。
 
 **Q: 东财资金流/个股新闻偶尔返回空或 HTTP 000？（#18）**
 部分**大陆住宅宽带 IP** 会被东财 push2/search-api 连接级间歇风控（表现 `HTTP 000` 连接被拒、或新闻只返回 `passportWeb` 无文章）。**这不是代码问题**——同一代码在其他网络/时段实测正常。对策：隔几分钟重试、换网络环境（手机热点）、调大 `EM_MIN_INTERVAL` 降频。日级资金流也可用 mootdx 量价数据务实替代。
@@ -275,6 +277,8 @@ Full-stack data toolkit for China A-Share market — 7-layer architecture · 27 
 
 A self-contained Skill file that consolidates raw A-share data from 13 sources into a ready-to-use toolkit for AI coding assistants. No need to memorize mootdx candlestick parameters, Eastmoney PDF Referer headers, or iwencai X-Claw authentication — it's all handled.
 
+> **V3.2.3 Fix (2026-06-20):** **§1.3 K-line MA** — Baidu `getstockquotation` is dead (persistent `ResultCode 403` + empty `Result`; the entire Baidu PAE domain has locked down public endpoints) → switched to the top source mootdx for the daily K-line + pandas to compute MA5/10/20 locally. `baidu_kline_with_ma()` → `kline_with_ma()`, never IP-banned, zero extra data-source dependency. Baidu PAE is now fully retired (sector / fund-flow / K-line all gone); the Market Data layer keeps only mootdx + Tencent.
+>
 > **V3.2.2 Fix (2026-06-03):** ① **Sector/concept membership (#18)** — Baidu PAE `getrelatedblock` is dead (`ResultCode 10003`) → switched to Eastmoney `slist`, fetching all of a stock's sectors (industry/concept/region + BK code + change% + leading stock) in one request. ② **cninfo filing orgId (#19)** — hardcoded `gssx0{code}` made many 601xxx tickers return zero filings → now resolves the real orgId dynamically from the official map `szse_stock.json` (6198 stocks). ③ Fixed a crash in the combined example calling the removed `baidu_fund_flow_history`. ④ Added notes on intermittent Eastmoney throttling for some mainland residential IPs.
 >
 > **V3.2 (2026-05-30):** ① **Data-source priority + Eastmoney anti-ban** — prefer mootdx (TDX) / Tencent (never IP-banned); use Eastmoney only for its exclusive data, all routed through a new throttled `em_get()` (serial rate-limit ≥1s + jitter + session reuse) so copied code is ban-safe by default. ② **Cailianpress (cls.cn) deprecated (#14)** — old API returns 404, replaced by Eastmoney global news.
@@ -292,9 +296,9 @@ A self-contained Skill file that consolidates raw A-share data from 13 sources i
 ## Architecture
 
 ```
-China A-Share Full-Stack Data · 7-Layer Architecture · V3.2.2
+China A-Share Full-Stack Data · 7-Layer Architecture · V3.2.3
 │  (Priority: prefer mootdx/Tencent — never IP-banned; Eastmoney only for exclusive data, with built-in throttling)
-├── Market Data    mootdx + Tencent + Baidu K-line   Candlesticks (w/ MA5/10/20) + Order Book + PE/PB + Index/ETF
+├── Market Data    mootdx + Tencent              Candlesticks (MA5/10/20 computed locally) + Order Book + PE/PB + Index/ETF
 ├── Research       Eastmoney + THS + iwencai          Report list / PDF / Consensus EPS / NL search
 ├── Signals        THS + Eastmoney                    Hot stocks + Sector attribution + Northbound flow
 │                                                     + Sector membership + Fund flow(push2) + Dragon Tiger + Lockup + Industry
@@ -336,7 +340,7 @@ Launch Claude Code and say "Check the valuation of 688017" — the skill activat
 |----------|------|
 | mootdx Market Data | Candlesticks (multi-period) + Level-2 order book + tick-by-tick + 46-field quote |
 | Tencent Finance | PE(TTM) / PB / Market Cap / Float Cap / Turnover / Price Limits / Index / ETF |
-| **Baidu K-line** | Daily K-line + MA5/MA10/MA20 moving averages included (V3.0 new) |
+| **mootdx Daily K + MA** | Daily K-line + MA5/MA10/MA20 (V3.2.3 re-sourced: Baidu PAE dead, now mootdx prices + pandas locally) |
 
 ### Research Reports
 
@@ -453,7 +457,7 @@ Just tell your AI assistant:
 | **1 (top)** | mootdx (TDX) | TCP 7709 | **Never banned** | K-line / order book / ticks / financials / F10 |
 | **2 (top)** | Tencent Finance | HTTP | **Never banned** | Live price / PE / PB / market cap / turnover / index / ETF |
 | 3 | THS Hot Stocks / Northbound | HTTP | Very low (zero auth) | Hot stocks / themes / northbound flow |
-| 4 | Baidu Finance | HTTP | Very low | K-line (w/ MA5/10/20) |
+| ~~4~~ | ~~Baidu Finance~~ | — | dead | K-line MA now computed locally via mootdx (entire PAE domain dead) |
 | 5 | Sina Finance | HTTP | Low | Financial statements |
 | 6 | cninfo | HTTP | Low | Filings |
 | 7 | THS Consensus EPS | HTTP | Low (UA required) | Consensus EPS |

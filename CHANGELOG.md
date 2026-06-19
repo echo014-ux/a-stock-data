@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.2.3 — 2026-06-20
+
+### 修复（失效接口替换）
+- **§1.3 K线均线（百度 PAE 403 失效）**：百度股市通 `finance.pae.baidu.com/selfselect/getstockquotation` 持续返回 `ResultCode 403` + 空 `Result`（实测 5 种 UA/Cookie/会话/参数变体一致，确认非临时 IP 风控），与 #18 百度 PAE `getrelatedblock` 失效同源——百度 PAE 域全面收紧公开接口。→ 改用首选源 **mootdx**（TCP，不封 IP）取日 K，再用 pandas 本地计算 MA5/10/20。函数 `baidu_kline_with_ma()` → `kline_with_ma()`，返回结构由 `{keys, rows}` 改为 DataFrame（datetime/open/close/high/low/vol/amount/ma5/ma10/ma20）。
+- 顺带修复原 `baidu_kline_with_ma()` 在接口失效时 `d.get("Result", {}).get(...)` 对 list 误调 `.get` 抛 `AttributeError` 的崩溃（根因即接口返回结构由 dict 变 list）。
+
+### 影响
+- **百度 PAE 全部端点退场**：概念板块（#18→东财）、资金流（V3.1→东财）、K线 MA（V3.2.3→mootdx 本地算）均已换源，百度 PAE 不再作为数据源；行情层仅留 mootdx + 腾讯（均不封 IP）。
+- 端点能力不变（K线带 MA 仍在，仅换实现）；同步清理 README/SKILL 架构图、数据源优先级表、FAQ、免费源清单中所有「百度」过时引用。
+
+### 测试
+- 新实现原样 exec 实测（2026-06-20）：茅台 600519 取 60 根日 K，列含 ma5/ma10/ma20，末根（2026-06-18 收盘 1215）MA5/10/20 = 1254.7/1262.0/1277.1，前 19 根因数据不足为 NaN（符合预期）。
+- 同批冒烟测试：腾讯财经 / mootdx TCP / 东财 push2（走 em_get 限流）/ 同花顺热点 4 端点均通过。
+
 ## v3.2.2 — 2026-06-03
 
 ### 修复（失效接口替换 + 隐藏 Bug）
